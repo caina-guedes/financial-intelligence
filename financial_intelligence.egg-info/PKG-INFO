@@ -11,6 +11,7 @@ Requires-Dist: pydantic
 Requires-Dist: pydantic-settings
 Requires-Dist: python-dotenv
 Requires-Dist: pyyaml
+Requires-Dist: rfc3986
 Requires-Dist: tenacity
 Provides-Extra: dev
 Requires-Dist: pytest; extra == "dev"

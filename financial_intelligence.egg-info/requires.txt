@@ -6,6 +6,7 @@ pydantic
 pydantic-settings
 python-dotenv
 pyyaml
+rfc3986
 tenacity
 
 [dev]

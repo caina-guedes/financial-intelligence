@@ -5,8 +5,13 @@ collectors/apis/__init__.py
 collectors/rss/__init__.py
 collectors/websites/__init__.py
 config/__init__.py
+config/settings.py
 dashboard/__init__.py
 database/__init__.py
+database/base.py
+database/init_db.py
+database/models.py
+database/session.py
 financial_intelligence.egg-info/PKG-INFO
 financial_intelligence.egg-info/SOURCES.txt
 financial_intelligence.egg-info/dependency_links.txt
@@ -17,4 +22,6 @@ intelligence/__init__.py
 markets/__init__.py
 prediction/__init__.py
 semantic/__init__.py
+tests/test_database.py
+tests/test_settings.py
 waves/__init__.py

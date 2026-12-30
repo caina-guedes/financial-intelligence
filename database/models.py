@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import (
     Boolean,
@@ -17,7 +17,7 @@ from database.base import Base
 
 
 def utc_now():
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class Source(Base):
@@ -44,6 +44,16 @@ class Source(Base):
 
     last_success_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+
+    etag: Mapped[str | None] = mapped_column(
+        String(500),
+        nullable=True,
+    )
+
+    last_modified: Mapped[str | None] = mapped_column(
+        String(200),
+        nullable=True,
     )
 
     created_at: Mapped[datetime] = mapped_column(
