@@ -1,0 +1,54 @@
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "financial-intelligence"
+version = "0.1.0"
+description = "Sistema de inteligência financeira e análise de ondas informacionais"
+requires-python = ">=3.13"
+dependencies = [
+    "httpx",
+    "feedparser",
+    "trafilatura",
+    "sqlalchemy",
+    "pydantic",
+    "pydantic-settings",
+    "python-dotenv",
+    "pyyaml",
+    "tenacity"
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-cov",
+    "ruff"
+]
+
+[tool.setuptools.packages.find]
+include = [
+    "config*",
+    "collectors*",
+    "ingestion*",
+    "database*",
+    "semantic*",
+    "intelligence*",
+    "waves*",
+    "markets*",
+    "prediction*",
+    "dashboard*"
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-v"
+
+[tool.ruff]
+line-length = 88
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]

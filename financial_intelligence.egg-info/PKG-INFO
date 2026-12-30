@@ -1,0 +1,18 @@
+Metadata-Version: 2.4
+Name: financial-intelligence
+Version: 0.1.0
+Summary: Sistema de inteligência financeira e análise de ondas informacionais
+Requires-Python: >=3.13
+Requires-Dist: httpx
+Requires-Dist: feedparser
+Requires-Dist: trafilatura
+Requires-Dist: sqlalchemy
+Requires-Dist: pydantic
+Requires-Dist: pydantic-settings
+Requires-Dist: python-dotenv
+Requires-Dist: pyyaml
+Requires-Dist: tenacity
+Provides-Extra: dev
+Requires-Dist: pytest; extra == "dev"
+Requires-Dist: pytest-cov; extra == "dev"
+Requires-Dist: ruff; extra == "dev"

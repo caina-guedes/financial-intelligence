@@ -1,0 +1,14 @@
+httpx
+feedparser
+trafilatura
+sqlalchemy
+pydantic
+pydantic-settings
+python-dotenv
+pyyaml
+tenacity
+
+[dev]
+pytest
+pytest-cov
+ruff

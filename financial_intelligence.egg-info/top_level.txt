@@ -1,0 +1,10 @@
+collectors
+config
+dashboard
+database
+ingestion
+intelligence
+markets
+prediction
+semantic
+waves
