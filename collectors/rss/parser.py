@@ -2,12 +2,20 @@ import calendar
 import hashlib
 import html
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import urlsplit, urlunsplit
 
 import feedparser
 
 from collectors.base import CollectedArticle
+
+
+@dataclass(frozen=True, slots=True)
+class FeedParseResult:
+    articles: list[CollectedArticle]
+    items_found: int
+    items_ignored: int
 
 
 def clean_text(value: str | None) -> str | None:
@@ -53,10 +61,7 @@ def parse_date(entry) -> datetime | None:
 
     timestamp = calendar.timegm(date_tuple)
 
-    return datetime.fromtimestamp(
-        timestamp,
-        tz=UTC,
-    )
+    return datetime.fromtimestamp(timestamp, tz=UTC)
 
 
 def calculate_hash(
@@ -64,7 +69,6 @@ def calculate_hash(
     summary: str | None,
     content: str | None,
 ) -> str:
-
     raw = "\n".join(
         [
             title,
@@ -76,13 +80,19 @@ def calculate_hash(
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def parse_feed(raw_content: bytes) -> list[CollectedArticle]:
+def parse_feed_with_stats(raw_content: bytes) -> FeedParseResult:
     parsed = feedparser.parse(raw_content)
 
-    if parsed.bozo and not parsed.entries:
-        raise ValueError(f"Feed inválido: {parsed.bozo_exception}")
+    if parsed.bozo:
+        if not parsed.entries:
+            raise ValueError(f"Feed inválido: {parsed.bozo_exception}")
+        else:
+            raise ValueError(
+                f"Feed inválido com problemas de parsing: {parsed.bozo_exception}"
+            )
 
     articles = []
+    items_found = len(parsed.entries)
 
     feed_language = parsed.feed.get("language")
 
@@ -137,4 +147,12 @@ def parse_feed(raw_content: bytes) -> list[CollectedArticle]:
 
         articles.append(article)
 
-    return articles
+    return FeedParseResult(
+        articles=articles,
+        items_found=items_found,
+        items_ignored=items_found - len(articles),
+    )
+
+
+def parse_feed(raw_content: bytes) -> list[CollectedArticle]:
+    return parse_feed_with_stats(raw_content).articles

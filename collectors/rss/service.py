@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 
 from collectors.rss.client import fetch_feed
-from collectors.rss.parser import parse_feed
+from collectors.rss.parser import parse_feed_with_stats
 from database.models import Article, CollectionLog, Source
 from database.session import get_session
 
@@ -19,6 +19,9 @@ class CollectionResult:
     status: str
     items_found: int = 0
     items_new: int = 0
+    items_duplicate: int = 0
+    items_ignored: int = 0
+    not_modified: bool = False
     error_message: str | None = None
 
 
@@ -54,12 +57,10 @@ def collect_source(source_id: int) -> CollectionResult:
                 last_modified=last_modified,
             )
 
-            finished = utc_now()
-
             if response.not_modified:
+                finished = utc_now()
+
                 log.status = "success"
-                log.items_found = 0
-                log.items_new = 0
                 log.finished_at = finished
 
                 source.last_checked_at = finished
@@ -70,20 +71,21 @@ def collect_source(source_id: int) -> CollectionResult:
                 return CollectionResult(
                     source_id=source_id,
                     status="success",
-                    items_found=0,
-                    items_new=0,
+                    not_modified=True,
                 )
 
             source.etag = response.etag or source.etag
             source.last_modified = response.last_modified or source.last_modified
 
-            articles = parse_feed(response.content)
+            parse_result = parse_feed_with_stats(response.content)
 
             new_count = 0
+            duplicate_count = 0
             processed_urls = set()
 
-            for item in articles:
+            for item in parse_result.articles:
                 if item.url in processed_urls:
+                    duplicate_count += 1
                     continue
 
                 processed_urls.add(item.url)
@@ -96,7 +98,7 @@ def collect_source(source_id: int) -> CollectionResult:
                 )
 
                 if existing is not None:
-                    print(f"Artigo já existe: {item.url}")
+                    duplicate_count += 1
                     continue
 
                 article = Article(
@@ -118,8 +120,10 @@ def collect_source(source_id: int) -> CollectionResult:
             finished = utc_now()
 
             log.status = "success"
-            log.items_found = len(articles)
+            log.items_found = parse_result.items_found
             log.items_new = new_count
+            log.items_duplicate = duplicate_count
+            log.items_ignored = parse_result.items_ignored
             log.finished_at = finished
 
             source.last_checked_at = finished
@@ -130,8 +134,10 @@ def collect_source(source_id: int) -> CollectionResult:
             return CollectionResult(
                 source_id=source_id,
                 status="success",
-                items_found=len(articles),
+                items_found=parse_result.items_found,
                 items_new=new_count,
+                items_duplicate=duplicate_count,
+                items_ignored=parse_result.items_ignored,
             )
 
         except Exception as exc:

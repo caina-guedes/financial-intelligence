@@ -143,10 +143,29 @@ class CollectionLog(Base):
 
     status: Mapped[str] = mapped_column(String(20), default="running")
 
-    items_found: Mapped[int] = mapped_column(Integer, default=0)
+    items_found: Mapped[int] = mapped_column(
+        Integer,
+        default=0,
+        nullable=False,
+    )
 
-    items_new: Mapped[int] = mapped_column(Integer, default=0)
+    items_new: Mapped[int] = mapped_column(
+        Integer,
+        default=0,
+        nullable=False,
+    )
 
+    items_duplicate: Mapped[int] = mapped_column(
+        Integer,
+        default=0,
+        nullable=False,
+    )
+
+    items_ignored: Mapped[int] = mapped_column(
+        Integer,
+        default=0,
+        nullable=False,
+    )
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     source: Mapped["Source"] = relationship(back_populates="collection_logs")

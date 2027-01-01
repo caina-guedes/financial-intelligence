@@ -1,57 +1,16 @@
-from sqlalchemy import create_engine, select
-from sqlalchemy.orm import sessionmaker
+import pytest
+from sqlalchemy import select
 
 import collectors.rss.service as rss_service
 import database.session as database_session
 from collectors.rss.client import FeedResponse
-from database.base import Base
 from database.models import Article, CollectionLog, Source
-
-SAMPLE_FEED = b"""<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0">
-    <channel>
-        <title>Financial Test</title>
-        <language>pt-BR</language>
-        <item>
-            <title>Noticia economica de teste</title>
-            <link>https://example.com/news/1</link>
-            <guid>news-001</guid>
-            <description>Descricao da noticia.</description>
-        </item>
-    </channel>
-</rss>
-"""
-
-
-def setup_test_database(tmp_path, monkeypatch):
-    database_file = tmp_path / "service_test.db"
-    test_engine = create_engine(f"sqlite:///{database_file}")
-
-    Base.metadata.create_all(test_engine)
-
-    TestSession = sessionmaker(
-        bind=test_engine,
-        autoflush=False,
-        expire_on_commit=False,
-    )
-
-    monkeypatch.setattr(
-        database_session,
-        "SessionLocal",
-        TestSession,
-    )
-
-    with TestSession() as session:
-        source = Source(
-            name="Fonte de teste",
-            feed_url="https://example.com/feed.xml",
-            connector_type="rss",
-        )
-        session.add(source)
-        session.commit()
-        source_id = source.id
-
-    return test_engine, source_id
+from tests.fixtures.rss_feeds import (
+    FEED_DUPLICATED_URLS,
+    FEED_TWO_ARTICLES,
+    FEED_WITH_INVALID_ENTRIES,
+)
+from tests.setup_test_database import setup_test_database
 
 
 def test_collect_source_saves_articles(tmp_path, monkeypatch):
@@ -64,7 +23,7 @@ def test_collect_source_saves_articles(tmp_path, monkeypatch):
         rss_service,
         "fetch_feed",
         lambda url, etag=None, last_modified=None: FeedResponse(
-            content=SAMPLE_FEED,
+            content=FEED_TWO_ARTICLES,
             etag='"version-1"',
             last_modified="Tue, 29 Dec 2026 12:00:00 GMT",
             not_modified=False,
@@ -74,20 +33,20 @@ def test_collect_source_saves_articles(tmp_path, monkeypatch):
     result = rss_service.collect_source(source_id)
 
     assert result.status == "success"
-    assert result.items_found == 1
-    assert result.items_new == 1
+    assert result.items_found == 2
+    assert result.items_new == 2
 
     with database_session.SessionLocal() as session:
         articles = session.scalars(select(Article)).all()
 
         logs = session.scalars(select(CollectionLog)).all()
 
-        assert len(articles) == 1
+        assert len(articles) == 2
         assert articles[0].title == "Noticia economica de teste"
 
         assert len(logs) == 1
         assert logs[0].status == "success"
-        assert logs[0].items_new == 1
+        assert logs[0].items_new == 2
 
     test_engine.dispose()
 
@@ -105,7 +64,7 @@ def test_collect_source_does_not_duplicate_articles(
         rss_service,
         "fetch_feed",
         lambda url, etag=None, last_modified=None: FeedResponse(
-            content=SAMPLE_FEED,
+            content=FEED_TWO_ARTICLES,
             etag='"version-1"',
             last_modified="Tue, 29 Dec 2026 12:00:00 GMT",
             not_modified=False,
@@ -115,8 +74,8 @@ def test_collect_source_does_not_duplicate_articles(
     first_result = rss_service.collect_source(source_id)
     second_result = rss_service.collect_source(source_id)
 
-    assert first_result.items_new == 1
-    assert second_result.items_found == 1
+    assert first_result.items_new == 2
+    assert second_result.items_found == 2
     assert second_result.items_new == 0
 
     with database_session.SessionLocal() as session:
@@ -124,7 +83,7 @@ def test_collect_source_does_not_duplicate_articles(
 
         logs = session.scalars(select(CollectionLog)).all()
 
-        assert len(articles) == 1
+        assert len(articles) == 2
         assert len(logs) == 2
 
     test_engine.dispose()
@@ -189,7 +148,7 @@ def test_collect_source_uses_conditional_request(
 
         if len(requests) == 1:
             return FeedResponse(
-                content=SAMPLE_FEED,
+                content=FEED_TWO_ARTICLES,
                 etag='"version-1"',
                 last_modified="Tue, 29 Dec 2026 12:00:00 GMT",
                 not_modified=False,
@@ -212,11 +171,13 @@ def test_collect_source_uses_conditional_request(
     second = rss_service.collect_source(source_id)
 
     assert first.status == "success"
-    assert first.items_new == 1
+    assert first.items_new == 2
 
     assert second.status == "success"
     assert second.items_found == 0
     assert second.items_new == 0
+    assert first.not_modified is False
+    assert second.not_modified is True
 
     assert requests[0]["etag"] is None
     assert requests[1]["etag"] == '"version-1"'
@@ -227,6 +188,230 @@ def test_collect_source_uses_conditional_request(
         articles = session.scalars(select(Article)).all()
 
         assert source.etag == '"version-1"'
-        assert len(articles) == 1
+        assert len(articles) == 2
+
+    test_engine.dispose()
+
+
+def test_collect_source_saves_two_articles(tmp_path, monkeypatch):
+    test_engine, source_id = setup_test_database(
+        tmp_path,
+        monkeypatch,
+    )
+
+    monkeypatch.setattr(
+        rss_service,
+        "fetch_feed",
+        lambda url, etag=None, last_modified=None: FeedResponse(
+            content=FEED_TWO_ARTICLES,
+            etag=None,
+            last_modified=None,
+            not_modified=False,
+        ),
+    )
+
+    result = rss_service.collect_source(source_id)
+
+    assert result.status == "success"
+    assert result.items_found == 2
+    assert result.items_new == 2
+
+    with database_session.SessionLocal() as session:
+        articles = session.scalars(select(Article)).all()
+
+        assert len(articles) == 2
+
+    test_engine.dispose()
+
+
+def test_collect_source_ignores_repeated_urls_in_same_feed(
+    tmp_path,
+    monkeypatch,
+):
+    test_engine, source_id = setup_test_database(
+        tmp_path,
+        monkeypatch,
+    )
+
+    monkeypatch.setattr(
+        rss_service,
+        "fetch_feed",
+        lambda url, etag=None, last_modified=None: FeedResponse(
+            content=FEED_DUPLICATED_URLS,
+            etag=None,
+            last_modified=None,
+            not_modified=False,
+        ),
+    )
+
+    result = rss_service.collect_source(source_id)
+
+    assert result.status == "success"
+    assert result.items_found == 3
+    assert result.items_new == 2
+
+    with database_session.SessionLocal() as session:
+        articles = session.scalars(select(Article)).all()
+
+        assert len(articles) == 2
+
+        urls = [article.url for article in articles]
+
+        assert urls.count("https://example.com/news/1") == 1
+        assert urls.count("https://example.com/news/2") == 1
+
+    test_engine.dispose()
+
+
+def test_collect_source_rejects_inactive_source(
+    tmp_path,
+    monkeypatch,
+):
+    test_engine, source_id = setup_test_database(
+        tmp_path,
+        monkeypatch,
+    )
+
+    with database_session.SessionLocal() as session:
+        source = session.get(Source, source_id)
+        source.is_active = False
+        session.commit()
+
+    with pytest.raises(ValueError, match="Fonte desativada"):
+        rss_service.collect_source(source_id)
+
+    with database_session.SessionLocal() as session:
+        logs = session.scalars(select(CollectionLog)).all()
+
+        assert len(logs) == 0
+
+    test_engine.dispose()
+
+
+def test_collect_source_rejects_nonexistent_source(
+    tmp_path,
+    monkeypatch,
+):
+    test_engine, _ = setup_test_database(
+        tmp_path,
+        monkeypatch,
+    )
+
+    with pytest.raises(ValueError, match="Fonte não encontrada"):
+        rss_service.collect_source(9999)
+
+    with database_session.SessionLocal() as session:
+        logs = session.scalars(select(CollectionLog)).all()
+
+        assert len(logs) == 0
+
+    test_engine.dispose()
+
+
+def test_collect_source_counts_duplicates(
+    tmp_path,
+    monkeypatch,
+):
+    test_engine, source_id = setup_test_database(
+        tmp_path,
+        monkeypatch,
+    )
+
+    monkeypatch.setattr(
+        rss_service,
+        "fetch_feed",
+        lambda url, etag=None, last_modified=None: FeedResponse(
+            content=FEED_DUPLICATED_URLS,
+            etag=None,
+            last_modified=None,
+            not_modified=False,
+        ),
+    )
+
+    result = rss_service.collect_source(source_id)
+
+    assert result.items_found == 3
+    assert result.items_new == 2
+    assert result.items_duplicate == 1
+    assert result.items_ignored == 0
+
+    with database_session.SessionLocal() as session:
+        log = session.scalars(select(CollectionLog)).first()
+
+        assert log.items_found == 3
+        assert log.items_new == 2
+        assert log.items_duplicate == 1
+        assert log.items_ignored == 0
+
+    test_engine.dispose()
+
+
+def test_collect_source_counts_ignored_entries(
+    tmp_path,
+    monkeypatch,
+):
+    test_engine, source_id = setup_test_database(
+        tmp_path,
+        monkeypatch,
+    )
+
+    monkeypatch.setattr(
+        rss_service,
+        "fetch_feed",
+        lambda url, etag=None, last_modified=None: FeedResponse(
+            content=FEED_WITH_INVALID_ENTRIES,
+            etag=None,
+            last_modified=None,
+            not_modified=False,
+        ),
+    )
+
+    result = rss_service.collect_source(source_id)
+
+    assert result.items_found == 4
+    assert result.items_new == 1
+    assert result.items_duplicate == 0
+    assert result.items_ignored == 3
+
+    with database_session.SessionLocal() as session:
+        log = session.scalars(select(CollectionLog)).first()
+
+        assert log.items_found == 4
+        assert log.items_new == 1
+        assert log.items_duplicate == 0
+        assert log.items_ignored == 3
+
+    test_engine.dispose()
+
+
+def test_collect_source_counts_existing_articles(
+    tmp_path,
+    monkeypatch,
+):
+    test_engine, source_id = setup_test_database(
+        tmp_path,
+        monkeypatch,
+    )
+
+    monkeypatch.setattr(
+        rss_service,
+        "fetch_feed",
+        lambda url, etag=None, last_modified=None: FeedResponse(
+            content=FEED_TWO_ARTICLES,
+            etag=None,
+            last_modified=None,
+            not_modified=False,
+        ),
+    )
+
+    first = rss_service.collect_source(source_id)
+    second = rss_service.collect_source(source_id)
+
+    assert first.items_new == 2
+
+    assert second.items_found == 2
+    assert second.items_new == 0
+    assert second.items_duplicate == 2
+    assert second.items_ignored == 0
 
     test_engine.dispose()

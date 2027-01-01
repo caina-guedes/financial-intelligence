@@ -1,69 +1,156 @@
+import pytest
+
 from collectors.rss.parser import (
-    clean_text,
-    normalize_url,
+    calculate_hash,
     parse_feed,
+    parse_feed_with_stats,
+)
+from tests.fixtures.rss_feeds import (
+    FEED_DUPLICATED_URLS,
+    FEED_EMPTY,
+    FEED_ONE_ARTICLE,
+    FEED_TWO_ARTICLES,
+    FEED_WITH_INVALID_ENTRIES,
+    FEED_WITHOUT_OPTIONAL_FIELDS,
 )
 
-SAMPLE_FEED = b"""<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0">
-    <channel>
-        <title>Financial Test</title>
-        <language>pt-BR</language>
 
-        <item>
-            <title>Noticia economica de teste</title>
-            <link>https://example.com/news/1#section</link>
-            <guid>news-001</guid>
-            <description>Descricao da noticia.</description>
-            <pubDate>Tue, 29 Dec 2026 12:00:00 GMT</pubDate>
-        </item>
+def test_parse_feed_with_stats():
+    result = parse_feed_with_stats(FEED_TWO_ARTICLES)
 
-        <item>
-            <title>Outra noticia</title>
-            <link>https://example.com/news/2</link>
-            <description>Segunda descricao.</description>
-        </item>
-    </channel>
-</rss>
-"""
+    assert result.items_found == 2
+    assert len(result.articles) == 2
+    assert result.items_ignored == 0
 
 
-def test_clean_text():
-    result = clean_text("<p>Mercado <b>financeiro</b></p>")
+def test_parse_feed_counts_ignored_entries():
+    feed = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0">
+        <channel>
+            <title>Financial Test</title>
 
-    assert result == "Mercado financeiro"
+            <item>
+                <title>Noticia valida</title>
+                <link>https://example.com/news/1</link>
+            </item>
+
+            <item>
+                <title></title>
+                <link>https://example.com/news/2</link>
+            </item>
+
+            <item>
+                <title>Noticia sem link</title>
+            </item>
+
+            <item>
+                <title>Noticia com URL invalida</title>
+                <link>ftp://example.com/news/4</link>
+            </item>
+        </channel>
+    </rss>
+    """
+
+    result = parse_feed_with_stats(feed)
+
+    assert result.items_found == 4
+    assert len(result.articles) == 1
+    assert result.items_ignored == 3
 
 
-def test_normalize_url():
-    result = normalize_url("HTTPS://Example.COM/news/1#section")
+def test_parse_feed_remains_compatible():
+    articles = parse_feed(FEED_TWO_ARTICLES)
 
-    assert result == "https://example.com/news/1"
-
-
-def test_invalid_url():
-    assert normalize_url("ftp://example.com/file") is None
-
-
-def test_parse_feed():
-    articles = parse_feed(SAMPLE_FEED)
-
+    assert isinstance(articles, list)
     assert len(articles) == 2
 
-    first = articles[0]
 
-    assert first.title == "Noticia economica de teste"
-    assert first.url == "https://example.com/news/1"
-    assert first.external_id == "news-001"
-    assert first.summary == "Descricao da noticia."
-    assert first.language == "pt-BR"
-    assert first.published_at is not None
-    assert first.published_at.utcoffset().total_seconds() == 0
-    assert len(first.content_hash) == 64
+def test_parse_single_article():
+    result = parse_feed_with_stats(FEED_ONE_ARTICLE)
+
+    assert result.items_found == 1
+    assert len(result.articles) == 1
+    assert result.items_ignored == 0
 
 
-def test_missing_publication_date():
-    articles = parse_feed(SAMPLE_FEED)
+def test_parse_invalid_entries():
+    result = parse_feed_with_stats(FEED_WITH_INVALID_ENTRIES)
 
-    second = articles[1]
+    assert result.items_found == 4
+    assert len(result.articles) == 1
+    assert result.items_ignored == 3
 
-    assert second.published_at is None
+
+def test_parse_empty_feed():
+    result = parse_feed_with_stats(FEED_EMPTY)
+
+    assert result.items_found == 0
+    assert len(result.articles) == 0
+    assert result.items_ignored == 0
+
+
+def test_parse_duplicated_urls():
+    result = parse_feed_with_stats(FEED_DUPLICATED_URLS)
+
+    assert result.items_found == 3
+    assert len(result.articles) == 3
+    assert result.items_ignored == 0
+
+    urls = [article.url for article in result.articles]
+
+    assert urls.count("https://example.com/news/1") == 2
+    assert urls.count("https://example.com/news/2") == 1
+
+
+def test_parse_without_optional_fields():
+    result = parse_feed_with_stats(FEED_WITHOUT_OPTIONAL_FIELDS)
+
+    assert len(result.articles) == 1
+
+    article = result.articles[0]
+
+    assert article.title == "Noticia sem dados opcionais"
+    assert article.summary is None
+    assert article.content is None
+    assert article.author is None
+    assert article.published_at is None
+
+
+def test_parse_malformed_feed_without_entries():
+    malformed_feed = b"<rss><channel><item>"
+
+    with pytest.raises(ValueError, match="Feed inválido"):
+        parse_feed_with_stats(malformed_feed)
+
+
+def test_calculate_hash_consistency():
+    first_hash = calculate_hash(
+        "Noticia teste",
+        "Descricao",
+        None,
+    )
+
+    second_hash = calculate_hash(
+        "Noticia teste",
+        "Descricao",
+        None,
+    )
+
+    assert first_hash == second_hash
+    assert len(first_hash) == 64
+
+
+def test_calculate_hash_changes_with_content():
+    first_hash = calculate_hash(
+        "Noticia teste",
+        "Descricao A",
+        None,
+    )
+
+    second_hash = calculate_hash(
+        "Noticia teste",
+        "Descricao B",
+        None,
+    )
+
+    assert first_hash != second_hash

@@ -14,6 +14,7 @@ class Settings(BaseSettings):
 
     request_timeout: float = 20.0
     max_retries: int = 3
+    max_retry_after_seconds: int = 300
 
     model_config = SettingsConfigDict(
         env_file=BASE_DIR / ".env",

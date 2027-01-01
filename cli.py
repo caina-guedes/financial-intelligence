@@ -3,10 +3,12 @@ import argparse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from cli_output import print_collection_result
 from collectors.rss.parser import normalize_url
 from collectors.rss.service import collect_source
 from database.models import Source
 from database.session import get_session
+from scheduler.runner import run_scheduler
 
 
 def add_source(args):
@@ -96,15 +98,9 @@ def run_collection(source_id):
         print(f"Erro: {exc}")
         return 1
 
-    if result.status == "success":
-        print(f"Fonte {source_id}: coleta concluída.")
-        print(f"Notícias encontradas: {result.items_found}")
-        print(f"Notícias novas: {result.items_new}")
-        return 0
+    print_collection_result(result)
 
-    print(f"Fonte {source_id}: falha na coleta.")
-    print(f"Motivo: {result.error_message}")
-    return 1
+    return 0 if result.status == "success" else 1
 
 
 def collect_all(args):
@@ -143,6 +139,24 @@ def collect_all(args):
     print(f"Falhas: {failures}")
 
     return 1 if failures else 0
+
+
+def set_source_active(args):
+    with get_session() as session:
+        source = session.get(Source, args.source_id)
+
+        if source is None:
+            print(f"Fonte não encontrada: {args.source_id}")
+            return 1
+
+        source.is_active = args.active
+        session.commit()
+
+        status = "ativada" if args.active else "desativada"
+
+        print(f"Fonte {source.id} ({source.name}) {status}.")
+
+    return 0
 
 
 def build_parser():
@@ -187,6 +201,34 @@ def build_parser():
     )
     list_parser.set_defaults(func=list_sources)
 
+    disable_parser = source_commands.add_parser(
+        "disable",
+        help="Desativar uma fonte",
+    )
+    disable_parser.add_argument("source_id", type=int)
+    disable_parser.set_defaults(
+        func=lambda args: set_source_active(
+            argparse.Namespace(
+                source_id=args.source_id,
+                active=False,
+            )
+        )
+    )
+
+    enable_parser = source_commands.add_parser(
+        "enable",
+        help="Ativar uma fonte",
+    )
+    enable_parser.add_argument("source_id", type=int)
+    enable_parser.set_defaults(
+        func=lambda args: set_source_active(
+            argparse.Namespace(
+                source_id=args.source_id,
+                active=True,
+            )
+        )
+    )
+
     collect_parser = commands.add_parser(
         "collect",
         help="Coletar uma fonte pelo ID",
@@ -199,6 +241,20 @@ def build_parser():
         help="Coletar todas as fontes RSS ativas",
     )
     collect_all_parser.set_defaults(func=collect_all)
+
+    scheduler_parser = commands.add_parser(
+        "run-scheduler",
+        help="Iniciar o agendador automático de coletas",
+    )
+
+    scheduler_parser.add_argument(
+        "--check-interval",
+        type=int,
+        default=15,
+        help="Intervalo de verificação em segundos (padrão: 15)",
+    )
+
+    scheduler_parser.set_defaults(func=lambda args: run_scheduler(args.check_interval))
 
     return parser
 
